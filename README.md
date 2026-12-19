@@ -128,15 +128,3 @@ The application automatically creates the SQLite database when it is first launc
 ## License
 
 This project is distributed under the MIT License. See the `LICENSE` file for details.
-
-
-## Application Screenshots
-
-### Main Interface
-![Main Interface](screenshots/main-interface.png)
-
-### Expense Visualization
-![Expense Graph](screenshots/expense-graph.png)
-
-### Financial Analysis
-![Analysis Result](screenshots/analysis-result.png)
