@@ -1,8 +1,19 @@
+import os
+import shutil
 import sqlite3
-import tkinter as tk
-from tkinter import messagebox, ttk
 import subprocess
+import tkinter as tk
+from datetime import datetime
 from pathlib import Path
+from tkinter import messagebox, ttk
+
+import matplotlib
+
+try:
+    matplotlib.use("TkAgg")
+except Exception:
+    pass
+
 import matplotlib.pyplot as plt
 
 
@@ -15,7 +26,7 @@ DATA_PATH = BASE_DIR / "data.txt"
 RESULT_PATH = BASE_DIR / "result.txt"
 
 C_SOURCE = BASE_DIR / "analyze.c"
-ANALYZER_EXE = BASE_DIR / "analyze.exe"
+ANALYZER_EXE = BASE_DIR / ("analyze.exe" if os.name == "nt" else "analyze")
 
 
 # ================= DATABASE SETUP =================
@@ -38,6 +49,16 @@ conn.commit()
 
 # ================= FUNCTIONS =================
 
+def is_valid_date(text):
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%Y/%m/%d"):
+        try:
+            datetime.strptime(text, fmt)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
 def add_record():
     date = entry_date.get().strip()
     category = category_var.get().strip()
@@ -52,9 +73,16 @@ def add_record():
         messagebox.showerror("Invalid Input", "Type must be income or expense")
         return
 
+    if not is_valid_date(date):
+        messagebox.showerror(
+            "Invalid Input",
+            "Date must be a valid date, e.g. 31/01/2026 or 2026-01-31"
+        )
+        return
+
     try:
         amount = float(amount)
-        if amount <= 0:
+        if amount <= 0 or amount != amount or amount == float("inf"):
             messagebox.showerror("Invalid Input", "Amount must be greater than zero")
             return
     except ValueError:
@@ -99,90 +127,128 @@ def export_data():
     cursor.execute("SELECT type, amount FROM expenses")
     rows = cursor.fetchall()
 
-    with open(DATA_PATH, "w") as file:
+    with open(DATA_PATH, "w", encoding="utf-8") as file:
         for typ, amount in rows:
             file.write(f"{typ} {amount}\n")
 
 
 
-def run_analysis():
-    cursor.execute("SELECT COUNT(*) FROM expenses")
-    count = cursor.fetchone()[0]
+def python_analysis():
+    """Pure Python equivalent of analyze.c (used if the C program cannot run)."""
+    total_income = 0.0
+    total_expense = 0.0
 
-    if count == 0:
-        messagebox.showerror(
-            "No Data",
-            "No records available for analysis"
-        )
-        return
+    with open(DATA_PATH, "r", encoding="utf-8") as file:
+        for line in file:
+            parts = line.split()
+            if len(parts) != 2:
+                continue
+            try:
+                value = float(parts[1])
+            except ValueError:
+                continue
+            if parts[0] == "income":
+                total_income += value
+            elif parts[0] == "expense":
+                total_expense += value
 
-    export_data()
+    balance = total_income - total_expense
+    status = "Overspending Detected" if total_expense > total_income else "Within Budget"
 
-    # Check whether the C source file exists
+    return (
+        f"Total Income: {total_income:.2f}\n"
+        f"Total Expense: {total_expense:.2f}\n"
+        f"Remaining Balance: {balance:.2f}\n"
+        f"Status: {status}\n"
+    )
+
+
+def c_analysis():
+    """Compile (when needed) and run analyze.c. Returns result text or None."""
     if not C_SOURCE.exists():
-        messagebox.showerror(
-            "Error",
-            "analyze.c source file not found."
-        )
-        return
+        return None
 
-    try:
-        # Compile the C program if necessary
-        if (
-            not ANALYZER_EXE.exists()
-            or C_SOURCE.stat().st_mtime > ANALYZER_EXE.stat().st_mtime
-        ):
+    gcc = shutil.which("gcc")
+
+    needs_build = (
+        not ANALYZER_EXE.exists()
+        or C_SOURCE.stat().st_mtime > ANALYZER_EXE.stat().st_mtime
+    )
+
+    if gcc and needs_build:
+        try:
             subprocess.run(
-                ["gcc", str(C_SOURCE), "-o", str(ANALYZER_EXE)],
+                [gcc, str(C_SOURCE), "-o", str(ANALYZER_EXE)],
                 cwd=BASE_DIR,
                 check=True,
                 capture_output=True,
-                text=True
+                text=True,
+                timeout=60
             )
+        except (OSError, subprocess.SubprocessError):
+            pass
 
-        # Execute the compiled C program
+    if not ANALYZER_EXE.exists():
+        return None
+
+    try:
+        if RESULT_PATH.exists():
+            RESULT_PATH.unlink()
+
         subprocess.run(
             [str(ANALYZER_EXE)],
             cwd=BASE_DIR,
             check=True,
             capture_output=True,
-            text=True
+            text=True,
+            timeout=30
         )
 
-    except FileNotFoundError:
-        messagebox.showerror(
-            "Compiler Error",
-            "GCC was not found. Please install GCC and add it to PATH."
-        )
+        if not RESULT_PATH.exists():
+            return None
+
+        with open(RESULT_PATH, "r", encoding="utf-8") as file:
+            result = file.read()
+
+        return result if result.strip() else None
+
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def run_analysis():
+    try:
+        cursor.execute("SELECT COUNT(*) FROM expenses")
+        count = cursor.fetchone()[0]
+
+        if count == 0:
+            messagebox.showerror(
+                "No Data",
+                "No records available for analysis"
+            )
+            return
+
+        export_data()
+
+        result = c_analysis()
+
+        if result is None:
+            result = python_analysis()
+
+    except Exception as error:
+        messagebox.showerror("Error", f"Analysis failed:\n{error}")
         return
-
-    except subprocess.CalledProcessError as error:
-        messagebox.showerror(
-            "Execution Error",
-            f"Analysis failed:\n{error.stderr or error}"
-        )
-        return
-
-    # Check whether the result file was generated
-    if not RESULT_PATH.exists():
-        messagebox.showerror(
-            "Error",
-            "result.txt was not generated."
-        )
-        return
-
-    with open(RESULT_PATH, "r") as file:
-        result = file.read()
 
     messagebox.showinfo("Analysis Result", result)
 
 
-
 def create_donut_chart(data, title):
+    plt.close(title)
+
     categories = [row[0] for row in data]
     amounts = [row[1] for row in data]
 
-    plt.figure(figsize=(6, 6))
+    plt.figure(title, figsize=(6, 6))
 
     colors = [
         "#388E3C",
@@ -221,7 +287,7 @@ def create_donut_chart(data, title):
     plt.title(title, fontsize=16, fontweight="bold")
     plt.legend(categories, loc="lower center", bbox_to_anchor=(0.5, -0.15), ncol=2)
     plt.axis("equal")
-    plt.show()
+    plt.tight_layout()
 
 
 def show_graph():
@@ -254,6 +320,8 @@ def show_graph():
         create_donut_chart(income_data, "Incomes")
     else:
         messagebox.showinfo("Income Graph", "No income records available.")
+
+    plt.show()
 
 
 def clear_records():
@@ -353,5 +421,16 @@ tk.Button(root, text="Clear All Records", width=20, command=clear_records).pack(
 output = tk.Text(root, height=18, width=75)
 output.pack(pady=10)
 
+
+def on_close():
+    plt.close("all")
+    try:
+        conn.close()
+    except sqlite3.Error:
+        pass
+    root.destroy()
+
+
+root.protocol("WM_DELETE_WINDOW", on_close)
 
 root.mainloop()

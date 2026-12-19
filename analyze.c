@@ -6,22 +6,24 @@ int main() {
     FILE *out;
 
     char type[20];
-    float amount;
+    double amount;
 
-    float total_income = 0;
-    float total_expense = 0;
-    float balance = 0;
+    double total_income = 0;
+    double total_expense = 0;
+    double balance = 0;
 
     fp = fopen("data.txt", "r");
 
     if (fp == NULL) {
         out = fopen("result.txt", "w");
-        fprintf(out, "Data file not found.\n");
-        fclose(out);
+        if (out != NULL) {
+            fprintf(out, "Data file not found.\n");
+            fclose(out);
+        }
         return 1;
     }
 
-    while (fscanf(fp, "%s %f", type, &amount) != EOF) {
+    while (fscanf(fp, "%19s %lf", type, &amount) == 2) {
         if (strcmp(type, "income") == 0) {
             total_income += amount;
         }
@@ -35,6 +37,10 @@ int main() {
     balance = total_income - total_expense;
 
     out = fopen("result.txt", "w");
+
+    if (out == NULL) {
+        return 1;
+    }
 
     fprintf(out, "Total Income: %.2f\n", total_income);
     fprintf(out, "Total Expense: %.2f\n", total_expense);
