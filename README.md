@@ -1,7 +1,3 @@
-
-
-https://github.com/user-attachments/assets/a56dd6ec-95ef-407d-bdd8-1d95b5bd94c7
-
 # Smart Expense & Spending Behaviour Analyzer
 
 A desktop-based personal finance management application built using Python, C, SQLite and Matplotlib. It allows users to record income and expenses, monitor their financial balance, analyze spending and visualize financial data through graphical representations.
@@ -128,3 +124,7 @@ The application automatically creates the SQLite database when it is first launc
 ## License
 
 This project is distributed under the MIT License. See the `LICENSE` file for details.
+
+## Application
+
+https://github.com/user-attachments/assets/ca36fad8-3b43-4294-b0ad-cabd7bd1e1fa
